@@ -209,7 +209,8 @@ const CONFIG_DEFAULT = {
   horaApertura: "09:00",
   horaCierre: "20:00",
   logo: "logo.jpg",
-  syncUrl: SYNC_URL_DEFAULT
+  syncUrl: SYNC_URL_DEFAULT,
+  mailBackup: ""
 };
 
 const DATOS_DEFAULT = { clientes: [], turnos: [], esperas: [], config: CONFIG_DEFAULT };
@@ -507,6 +508,16 @@ function App() {
     URL.revokeObjectURL(url);
   };
 
+  /* descarga el archivo y abre el mail ya redactado; el archivo se adjunta a mano
+     porque el navegador no permite adjuntar archivos desde un link mailto */
+  const enviarBackupPorMail = (mailOverride) => {
+    exportarBackup();
+    const destino = mailOverride || config.mailBackup || "";
+    const asunto = encodeURIComponent(`Backup Caprichitos ${hoyISO()}`);
+    const cuerpo = encodeURIComponent(`Copia de seguridad del ${hoyISO()}. Adjuntá el archivo backup-estetica-${hoyISO()}.json que se acaba de descargar.`);
+    window.location.href = `mailto:${destino}?subject=${asunto}&body=${cuerpo}`;
+  };
+
   const importarBackup = (file) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -580,6 +591,7 @@ function App() {
         {tab === "ajustes" && (
           adminAplica
             ? <VistaAjustes datos={datos} guardar={guardar} exportarBackup={exportarBackup} importarBackup={importarBackup}
+                enviarBackupPorMail={enviarBackupPorMail}
                 cuentaEmail={sesion.email} onCerrarSesion={() => guardarSesion(null)} />
             : <Candado titulo="Ajustes" onOk={async (c) => {
                 if (c !== config.claveAdmin) return false;
@@ -1051,7 +1063,7 @@ function VistaEspera({ datos, guardar, clienteDe, onConvertir }) {
 }
 
 /* ─── Vista Ajustes ─── */
-function VistaAjustes({ datos, guardar, exportarBackup, importarBackup, cuentaEmail, onCerrarSesion }) {
+function VistaAjustes({ datos, guardar, exportarBackup, importarBackup, enviarBackupPorMail, cuentaEmail, onCerrarSesion }) {
   const { config } = datos;
   const [form, setForm] = useState(config);
   const [nuevoProf, setNuevoProf] = useState("");
@@ -1178,13 +1190,18 @@ function VistaAjustes({ datos, guardar, exportarBackup, importarBackup, cuentaEm
       <button className="btn acento" style={{ width: "100%", marginBottom: 14 }} onClick={aplicar}>Guardar ajustes</button>
 
       <div className="card">
-        <h3 style={{ marginBottom: 14 }}>Copia de seguridad</h3>
+        <h3 style={{ marginBottom: 6 }}>Copia de seguridad</h3>
+        <p className="sub" style={{ marginBottom: 14 }}>Opcional. Guardá acá el mail al que querés mandarte las copias.</p>
+        <div className="campo"><input type="email" value={form.mailBackup} onChange={(e) => set("mailBackup", e.target.value)} placeholder="tu-mail@ejemplo.com" /></div>
         <div className="fila">
           <button className="btn fantasma" onClick={exportarBackup}>Exportar backup</button>
           <button className="btn fantasma" onClick={() => fileRef.current.click()}>Importar backup</button>
           <input ref={fileRef} type="file" accept="application/json" style={{ display: "none" }}
             onChange={(e) => e.target.files[0] && importarBackup(e.target.files[0])} />
         </div>
+        <button className="btn acento" style={{ width: "100%", marginTop: 10 }} onClick={() => enviarBackupPorMail(form.mailBackup)}>
+          Descargar y enviar por mail
+        </button>
       </div>
     </div>
   );
