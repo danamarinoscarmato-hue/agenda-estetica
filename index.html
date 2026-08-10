@@ -198,6 +198,10 @@ const firebaseRefrescar = async (refreshToken) => {
   return { idToken: data.id_token, refreshToken: data.refresh_token, expiraEn: Date.now() + Number(data.expires_in) * 1000 };
 };
 
+/* cuenta técnica dedicada para que la app se conecte sola a Firebase (no es la cuenta personal) */
+const APP_AUTH_EMAIL = "app-sync@caprichitos-9fa42.firebaseapp.com";
+const APP_AUTH_PASSWORD = "f5ddlYFLa95Unvhxn9AJpod4N68H!Aa1";
+
 const CONFIG_DEFAULT = {
   nombre: "Caprichitos",
   clave: "",
@@ -272,52 +276,6 @@ function Candado({ onOk, titulo }) {
   );
 }
 
-/* ─── Login con Firebase (protege la sincronización) ─── */
-function LoginFirebase({ onOk }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [cargando, setCargando] = useState(false);
-
-  const intentar = async () => {
-    if (!email.trim() || !password) return;
-    setCargando(true); setError("");
-    try {
-      const s = await firebaseLogin(email.trim(), password);
-      await onOk(s);
-    } catch {
-      setError("Email o contraseña incorrectos");
-    } finally {
-      setCargando(false);
-    }
-  };
-
-  return (
-    <div className="candado">
-      <div className="card">
-        <h2 style={{ marginBottom: 6 }}>Caprichitos</h2>
-        <p className="sub" style={{ marginBottom: 18 }}>Iniciá sesión para acceder a la agenda</p>
-        <div className="campo">
-          <label>Email</label>
-          <input type="email" value={email} autoFocus onChange={(e) => setEmail(e.target.value)} />
-        </div>
-        <div className="campo">
-          <label>Contraseña</label>
-          <input
-            type="password" value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && intentar()}
-          />
-        </div>
-        {error && <p style={{ color: "var(--peligro)", fontSize: 13, marginBottom: 12 }}>{error}</p>}
-        <button className="btn acento" style={{ width: "100%" }} disabled={cargando} onClick={intentar}>
-          {cargando ? "Entrando…" : "Entrar"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /* ─── App principal ─── */
 function App() {
   const [datos, setDatos] = useState(null);
@@ -349,19 +307,25 @@ function App() {
     await window.storage.set("estetica-auth", s ? JSON.stringify(s) : "");
   };
 
-  /* restaura la sesión de Firebase guardada en este dispositivo (o pide login) */
+  /* la app se conecta sola a Firebase con la cuenta técnica; nunca se le pide mail/contraseña a quien la usa */
   useEffect(() => {
     (async () => {
       const guardado = await window.storage.get("estetica-auth");
-      if (!guardado || !guardado.value) { setSesion(null); return; }
-      try {
-        const s = JSON.parse(guardado.value);
-        if (s.expiraEn - Date.now() > 5 * 60 * 1000) {
-          sesionRef.current = s; setSesion(s);
-        } else {
+      if (guardado && guardado.value) {
+        try {
+          const s = JSON.parse(guardado.value);
+          if (s.expiraEn - Date.now() > 5 * 60 * 1000) {
+            sesionRef.current = s; setSesion(s);
+            return;
+          }
           const nueva = await firebaseRefrescar(s.refreshToken);
-          await guardarSesion({ ...nueva, email: s.email });
-        }
+          await guardarSesion(nueva);
+          return;
+        } catch { /* la sesión guardada no sirve más: sigue abajo y se conecta de nuevo */ }
+      }
+      try {
+        const s = await firebaseLogin(APP_AUTH_EMAIL, APP_AUTH_PASSWORD);
+        await guardarSesion(s);
       } catch { await guardarSesion(null); }
     })();
   }, []);
@@ -404,7 +368,7 @@ function App() {
     return () => clearInterval(id);
   }, []);
 
-  /* renueva el token antes de que venza (dura 1 hora); si falla, hay que loguearse de nuevo */
+  /* renueva el token antes de que venza (dura 1 hora); si falla, se reconecta sola */
   useEffect(() => {
     if (!sesion) return;
     const id = setInterval(async () => {
@@ -412,8 +376,11 @@ function App() {
       if (!actual || actual.expiraEn - Date.now() > 5 * 60 * 1000) return;
       try {
         const nueva = await firebaseRefrescar(actual.refreshToken);
-        await guardarSesion({ ...nueva, email: actual.email });
-      } catch { await guardarSesion(null); }
+        await guardarSesion(nueva);
+      } catch {
+        try { await guardarSesion(await firebaseLogin(APP_AUTH_EMAIL, APP_AUTH_PASSWORD)); }
+        catch { await guardarSesion(null); }
+      }
     }, 4 * 60 * 1000);
     return () => clearInterval(id);
   }, [sesion && sesion.refreshToken]);
@@ -454,7 +421,13 @@ function App() {
   if (sesion === null) {
     return (
       <div className="app"><style>{css}</style>
-        <LoginFirebase onOk={guardarSesion} />
+        <div className="candado">
+          <div className="card">
+            <h2 style={{ marginBottom: 6 }}>Caprichitos</h2>
+            <p className="sub" style={{ marginBottom: 18 }}>No se pudo conectar. Revisá tu conexión a internet.</p>
+            <button className="btn acento" style={{ width: "100%" }} onClick={() => location.reload()}>Reintentar</button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -591,8 +564,7 @@ function App() {
         {tab === "ajustes" && (
           adminAplica
             ? <VistaAjustes datos={datos} guardar={guardar} exportarBackup={exportarBackup} importarBackup={importarBackup}
-                enviarBackupPorMail={enviarBackupPorMail}
-                cuentaEmail={sesion.email} onCerrarSesion={() => guardarSesion(null)} />
+                enviarBackupPorMail={enviarBackupPorMail} />
             : <Candado titulo="Ajustes" onOk={async (c) => {
                 if (c !== config.claveAdmin) return false;
                 setAdminOk(true);
@@ -1063,7 +1035,7 @@ function VistaEspera({ datos, guardar, clienteDe, onConvertir }) {
 }
 
 /* ─── Vista Ajustes ─── */
-function VistaAjustes({ datos, guardar, exportarBackup, importarBackup, enviarBackupPorMail, cuentaEmail, onCerrarSesion }) {
+function VistaAjustes({ datos, guardar, exportarBackup, importarBackup, enviarBackupPorMail }) {
   const { config } = datos;
   const [form, setForm] = useState(config);
   const [nuevoProf, setNuevoProf] = useState("");
@@ -1099,14 +1071,6 @@ function VistaAjustes({ datos, guardar, exportarBackup, importarBackup, enviarBa
 
   return (
     <div>
-      <div className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <div>
-          <h3 style={{ marginBottom: 4 }}>Cuenta</h3>
-          <div className="sub">Conectado como {cuentaEmail}</div>
-        </div>
-        <button className="link" onClick={onCerrarSesion}>Cerrar sesión</button>
-      </div>
-
       <div className="card">
         <h3 style={{ marginBottom: 14 }}>Negocio</h3>
         <div className="campo"><label>Nombre</label><input value={form.nombre} onChange={(e) => set("nombre", e.target.value)} /></div>
