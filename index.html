@@ -148,7 +148,7 @@ const diaHabilAnterior = (iso, diasCerrados) => {
 
 const DIAS_CORTO = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 /* paleta tierra para diferenciar profesionales, siempre dentro de la gama de la app */
-const PROF_COLORS = ["#8B5A2B", "#C1440E", "#4A3728", "#B8860B", "#6B7A4F", "#7B3F3F"];
+const PROF_COLORS = ["#8B5A2B", "#9C5B3C", "#4A3728", "#B8860B", "#6B7A4F", "#7B3F3F"];
 const colorProf = (profesionales, id) => {
   const i = (profesionales || []).findIndex((p) => p.id === id);
   return i === -1 ? null : PROF_COLORS[i % PROF_COLORS.length];
