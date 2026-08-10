@@ -103,9 +103,9 @@ h1,h2,h3{font-family:'Fraunces',serif}
 .turno-item .ti-det{color:var(--tinta2);font-size:13px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .turno-item .ti-check{color:var(--acento);font-size:11.5px;font-weight:700}
 .servchips{display:flex;flex-wrap:wrap;gap:7px}
-.schip{border:1.5px solid var(--linea);background:#fff;border-radius:99px;padding:7px 13px;font-size:13px;font-weight:700;cursor:pointer;font-family:'Karla';color:var(--tinta2)}
+.schip{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--linea);background:#fff;border-radius:99px;padding:7px 13px;font-size:13px;font-weight:700;cursor:pointer;font-family:'Karla';color:var(--tinta2)}
 .schip.on{background:var(--acento);border-color:var(--acento);color:#fff}
-.durinfo{font-size:13.5px;color:var(--acento);margin-top:10px;font-weight:700}
+.prof-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}
 .candado{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
 .candado .card{max-width:340px;width:100%;text-align:center}
 .candado input{text-align:center;font-size:22px;letter-spacing:4px}
@@ -147,6 +147,12 @@ const diaHabilAnterior = (iso, diasCerrados) => {
 };
 
 const DIAS_CORTO = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+/* paleta tierra para diferenciar profesionales, siempre dentro de la gama de la app */
+const PROF_COLORS = ["#8F7B5C", "#A9714F", "#6B5842", "#C9A66B", "#7D8B6A", "#5C4632"];
+const colorProf = (profesionales, id) => {
+  const i = (profesionales || []).findIndex((p) => p.id === id);
+  return i === -1 ? null : PROF_COLORS[i % PROF_COLORS.length];
+};
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const aMin = (h) => +h.slice(0, 2) * 60 + +h.slice(3, 5);
 const aHora = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -160,17 +166,28 @@ const horasDe = (apertura, cierre) => {
   return out;
 };
 
-/* un turno puede tener varios servicios a la vez; servDe los resuelve para mostrar sus nombres */
-const servDe = (t, lista) => (t.servicios || []).map((id) => lista.find((s) => s.id === id)).filter(Boolean);
+/* un turno puede tener varios servicios a la vez; servDe resuelve tanto servicios de primer
+   nivel como subservicios (ej. "Pestañas: Volumen ruso") para mostrar sus nombres */
+const servDe = (t, lista) => {
+  const out = [];
+  (t.servicios || []).forEach((id) => {
+    for (const s of lista) {
+      if (s.id === id) { out.push(s); return; }
+      const sub = (s.subservicios || []).find((x) => x.id === id);
+      if (sub) { out.push({ id: sub.id, nombre: `${s.nombre}: ${sub.nombre}` }); return; }
+    }
+  });
+  return out;
+};
 const labelDe = (t, lista) => { const s = servDe(t, lista); return s.length ? s.map((x) => x.nombre).join(" + ") : "Sin servicio"; };
 
 const SERV_DEF = [
-  { id: "limpieza", nombre: "Limpieza facial", min: 60 },
-  { id: "depilacion", nombre: "Depilación", min: 30 },
-  { id: "manicura", nombre: "Manicura", min: 45 },
-  { id: "pedicura", nombre: "Pedicura", min: 45 },
-  { id: "masaje", nombre: "Masaje", min: 60 },
-  { id: "maquillaje", nombre: "Maquillaje", min: 45 },
+  { id: "limpieza", nombre: "Limpieza facial" },
+  { id: "depilacion", nombre: "Depilación" },
+  { id: "manicura", nombre: "Manicura" },
+  { id: "pedicura", nombre: "Pedicura" },
+  { id: "masaje", nombre: "Masaje" },
+  { id: "maquillaje", nombre: "Maquillaje" },
 ];
 
 /* base Firebase de Caprichitos precargada: así cualquier dispositivo que abre el
@@ -695,11 +712,16 @@ function VistaAgenda({ datos, guardar, clienteDe, enviarWsp, conversion, onConve
           {turnosDe(fechaSel).map((t) => {
             const c = clienteDe(t);
             const prof = profesionales.find((p) => p.id === t.profesionalId);
+            const color = colorProf(profesionales, t.profesionalId);
             return (
-              <div className={"turno-item" + (t.id === editId ? " edit" : "")} key={t.id} onClick={() => empezarEdicion(t)}>
+              <div className={"turno-item" + (t.id === editId ? " edit" : "")} key={t.id} onClick={() => empezarEdicion(t)}
+                style={color ? { borderLeft: `4px solid ${color}` } : undefined}>
                 <div className="ti-hora">{t.hora}</div>
                 <div className="ti-info">
-                  <div className="ti-nombre">{c ? c.nombre : "—"}{t.recordado && <span className="ti-check">✓ recordado</span>}</div>
+                  <div className="ti-nombre">
+                    {color && <span className="prof-dot" style={{ background: color }} />}
+                    {c ? c.nombre : "—"}{t.recordado && <span className="ti-check">✓ recordado</span>}
+                  </div>
                   <div className="ti-det">{labelDe(t, servicios)}{prof ? ` · ${prof.nombre}` : ""}</div>
                 </div>
                 <button className="btn acento mini" disabled={!c || !c.telefono} onClick={(e) => { e.stopPropagation(); enviarWsp(t); }}>WhatsApp</button>
@@ -717,7 +739,12 @@ function VistaAgenda({ datos, guardar, clienteDe, enviarWsp, conversion, onConve
                 <div className="dnum">{DIAS_CORTO[abiertosOrden[i]]} {new Date(d + "T12:00:00").getDate()}</div>
                 {turnosDe(d).map((t) => {
                   const c = clienteDe(t);
-                  return <div className="tmini" key={t.id}>{t.hora} {c ? c.nombre.split(" ")[0] : "?"}</div>;
+                  const color = colorProf(profesionales, t.profesionalId);
+                  return (
+                    <div className="tmini" key={t.id} style={color ? { borderLeft: `3px solid ${color}` } : undefined}>
+                      {t.hora} {c ? c.nombre.split(" ")[0] : "?"}
+                    </div>
+                  );
                 })}
               </div>
             ))}
@@ -750,6 +777,12 @@ function FormTurno({ clientes, profesionales, servicios, horas, turno, inicial, 
   const [hora, setHora] = useState(turno ? turno.hora : (horas[0] || "10:00"));
   const [serviciosSel, setServiciosSel] = useState(seed ? (seed.servicios || []) : []);
   const [profesionalId, setProfesionalId] = useState(turno ? (turno.profesionalId || "") : "");
+  const [servicioAbierto, setServicioAbierto] = useState(() => {
+    if (!seed) return null;
+    const sel = seed.servicios || [];
+    const cat = servicios.find((s) => (s.subservicios || []).some((sub) => sel.includes(sub.id)));
+    return cat ? cat.id : null;
+  });
 
   const clienteElegido = clientes.find((c) => c.id === clienteId);
   const sugerencias = busqueda.length > 0 && !clienteElegido
@@ -757,7 +790,6 @@ function FormTurno({ clientes, profesionales, servicios, horas, turno, inicial, 
     : [];
 
   const toggleServicio = (id) => setServiciosSel((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
-  const duracionTotal = serviciosSel.reduce((a, id) => a + (servicios.find((s) => s.id === id)?.min || 0), 0);
 
   const guardar = () => {
     if ((!clienteElegido && busqueda.trim() === "") || serviciosSel.length === 0) return;
@@ -801,24 +833,49 @@ function FormTurno({ clientes, profesionales, servicios, horas, turno, inicial, 
         </select>
       </div>
       <div className="campo">
-        <label>Servicios (tocá para elegir uno o más)</label>
+        <label>Servicios (tocá para elegir)</label>
         <div className="servchips">
-          {servicios.map((s) => (
-            <button key={s.id} type="button" className={"schip" + (serviciosSel.includes(s.id) ? " on" : "")} onClick={() => toggleServicio(s.id)}>
-              {s.nombre} · {s.min}′
-            </button>
-          ))}
+          {servicios.map((s) => {
+            const tieneSub = s.subservicios && s.subservicios.length > 0;
+            const hayElegido = tieneSub ? s.subservicios.some((sub) => serviciosSel.includes(sub.id)) : serviciosSel.includes(s.id);
+            return (
+              <button key={s.id} type="button" className={"schip" + (hayElegido ? " on" : "")}
+                onClick={() => tieneSub ? setServicioAbierto(servicioAbierto === s.id ? null : s.id) : toggleServicio(s.id)}>
+                {s.nombre}{tieneSub ? (servicioAbierto === s.id ? " ▲" : " ▾") : ""}
+              </button>
+            );
+          })}
         </div>
-        {duracionTotal > 0 && <div className="durinfo">Duración total: {duracionTotal} min</div>}
+        {servicioAbierto && (() => {
+          const s = servicios.find((x) => x.id === servicioAbierto);
+          if (!s) return null;
+          return (
+            <div className="servchips" style={{ marginTop: 8, paddingLeft: 14, borderLeft: "2px solid var(--linea)" }}>
+              {s.subservicios.map((sub) => (
+                <button key={sub.id} type="button" className={"schip" + (serviciosSel.includes(sub.id) ? " on" : "")} onClick={() => toggleServicio(sub.id)}>
+                  {sub.nombre}
+                </button>
+              ))}
+            </div>
+          );
+        })()}
       </div>
       {profesionales.length > 0 && (
         <div className="campo">
           <label>Profesional</label>
           <div className="servchips">
             <button type="button" className={"schip" + (!profesionalId ? " on" : "")} onClick={() => setProfesionalId("")}>Sin asignar</button>
-            {profesionales.map((p) => (
-              <button key={p.id} type="button" className={"schip" + (profesionalId === p.id ? " on" : "")} onClick={() => setProfesionalId(p.id)}>{p.nombre}</button>
-            ))}
+            {profesionales.map((p, i) => {
+              const color = PROF_COLORS[i % PROF_COLORS.length];
+              const activo = profesionalId === p.id;
+              return (
+                <button key={p.id} type="button" className={"schip" + (activo ? " on" : "")}
+                  style={activo ? { background: color, borderColor: color, color: "#fff" } : undefined}
+                  onClick={() => setProfesionalId(p.id)}>
+                  <span className="prof-dot" style={{ background: color }} />{p.nombre}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -1039,7 +1096,9 @@ function VistaAjustes({ datos, guardar, exportarBackup, importarBackup, enviarBa
   const { config } = datos;
   const [form, setForm] = useState(config);
   const [nuevoProf, setNuevoProf] = useState("");
-  const [nuevoServ, setNuevoServ] = useState({ nombre: "", min: 30 });
+  const [nuevoServ, setNuevoServ] = useState("");
+  const [nuevoSub, setNuevoSub] = useState({});
+  const [servEditando, setServEditando] = useState(null);
   const fileRef = useRef();
 
   const set = (campo, valor) => setForm({ ...form, [campo]: valor });
@@ -1058,9 +1117,30 @@ function VistaAjustes({ datos, guardar, exportarBackup, importarBackup, enviarBa
   };
 
   const agregarServ = () => {
-    if (!nuevoServ.nombre.trim()) return;
-    setForm({ ...form, servicios: [...(form.servicios || []), { id: uid(), nombre: nuevoServ.nombre.trim(), min: +nuevoServ.min || 30 }] });
-    setNuevoServ({ nombre: "", min: 30 });
+    if (!nuevoServ.trim()) return;
+    setForm({ ...form, servicios: [...(form.servicios || []), { id: uid(), nombre: nuevoServ.trim(), subservicios: [] }] });
+    setNuevoServ("");
+  };
+
+  const agregarSubserv = (servId) => {
+    const nombre = (nuevoSub[servId] || "").trim();
+    if (!nombre) return;
+    setForm({
+      ...form,
+      servicios: form.servicios.map((s) => s.id === servId
+        ? { ...s, subservicios: [...(s.subservicios || []), { id: uid(), nombre }] }
+        : s)
+    });
+    setNuevoSub({ ...nuevoSub, [servId]: "" });
+  };
+
+  const quitarSubserv = (servId, subId) => {
+    setForm({
+      ...form,
+      servicios: form.servicios.map((s) => s.id === servId
+        ? { ...s, subservicios: (s.subservicios || []).filter((sub) => sub.id !== subId) }
+        : s)
+    });
   };
 
   const cargarLogo = (file) => {
@@ -1098,17 +1178,37 @@ function VistaAjustes({ datos, guardar, exportarBackup, importarBackup, enviarBa
       </div>
 
       <div className="card">
-        <h3 style={{ marginBottom: 14 }}>Servicios</h3>
+        <h3 style={{ marginBottom: 6 }}>Servicios</h3>
+        <p className="sub" style={{ marginBottom: 14 }}>Tocá "Tipos" para agregarle variantes a un servicio (ej. Pestañas → Clásicas, Volumen ruso).</p>
         {(form.servicios || []).map((s) => (
-          <div className="profesional-chip" key={s.id}>
-            {s.nombre} · {s.min}′
-            <button className="link" onClick={() => set("servicios", form.servicios.filter((x) => x.id !== s.id))}>Quitar</button>
+          <div key={s.id} style={{ marginBottom: 8 }}>
+            <div className="profesional-chip">
+              {s.nombre}
+              <div style={{ display: "flex", gap: 12 }}>
+                <button className="link" onClick={() => setServEditando(servEditando === s.id ? null : s.id)}>
+                  Tipos{s.subservicios && s.subservicios.length > 0 ? ` (${s.subservicios.length})` : ""}
+                </button>
+                <button className="link" onClick={() => set("servicios", form.servicios.filter((x) => x.id !== s.id))}>Quitar</button>
+              </div>
+            </div>
+            {servEditando === s.id && (
+              <div style={{ paddingLeft: 14, marginTop: 6 }}>
+                {(s.subservicios || []).map((sub) => (
+                  <div className="profesional-chip" key={sub.id} style={{ background: "var(--fondo)" }}>
+                    {sub.nombre}
+                    <button className="link" onClick={() => quitarSubserv(s.id, sub.id)}>Quitar</button>
+                  </div>
+                ))}
+                <div className="fila" style={{ marginTop: 6 }}>
+                  <input value={nuevoSub[s.id] || ""} onChange={(e) => setNuevoSub({ ...nuevoSub, [s.id]: e.target.value })} placeholder="Nombre del tipo" />
+                  <button className="btn mini" onClick={() => agregarSubserv(s.id)}>Agregar</button>
+                </div>
+              </div>
+            )}
           </div>
         ))}
         <div className="fila" style={{ marginTop: 10 }}>
-          <input value={nuevoServ.nombre} onChange={(e) => setNuevoServ({ ...nuevoServ, nombre: e.target.value })} placeholder="Nombre del servicio" />
-          <input type="number" min="5" step="5" value={nuevoServ.min} style={{ flex: "0 0 70px" }}
-            onChange={(e) => setNuevoServ({ ...nuevoServ, min: e.target.value })} placeholder="Min" />
+          <input value={nuevoServ} onChange={(e) => setNuevoServ(e.target.value)} placeholder="Nombre del servicio" />
           <button className="btn mini" style={{ flex: "0 0 auto" }} onClick={agregarServ}>Agregar</button>
         </div>
       </div>
